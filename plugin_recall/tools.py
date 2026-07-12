@@ -129,8 +129,9 @@ def make_recall_handler(ctx: Any):
         if total_in_scope is not None and len(out) < total_in_scope:
             result["note"] = (
                 f"PARTIAL WINDOW — {len(out)} of {total_in_scope} messages in scope. "
-                "Do NOT treat this as the entire conversation; page with "
-                "offset/limit for the rest."
+                "Do NOT treat this as the entire conversation, and NEVER conclude "
+                "something was not said from it: search with query=<keyword> or "
+                "page with offset/limit before any negative claim."
             )
         elif total_in_scope is None and len(out) == limit:
             result["note"] = (

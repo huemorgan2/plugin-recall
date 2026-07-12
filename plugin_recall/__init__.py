@@ -32,7 +32,7 @@ class RecallPlugin(LunaPlugin):
         shown_name="Recall",
         icon="history",
         image="assets/icon.png",
-        version="0.1.3",
+        version="0.1.4",
         description="Verbatim conversation retrieval (recall_conversation).",
         category="global",
         license="MIT",
