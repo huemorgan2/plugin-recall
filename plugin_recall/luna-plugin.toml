@@ -1,6 +1,6 @@
 name = "plugin-recall"
 shown_name = "Recall"
-version = "0.1.5"
+version = "0.1.6"
 description = "Verbatim conversation recall — search and quote past messages."
 entry = "plugin_recall"
 sdk_version = "0"

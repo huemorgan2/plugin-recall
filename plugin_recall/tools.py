@@ -79,16 +79,30 @@ def make_recall_handler(ctx: Any):
 
         # Total matching messages ignoring the window, when the core exposes it
         # (ConversationReader.count, 034/phase01). Older cores: unknown (None).
+        # 0.1.6: for query calls also count the WHOLE conversation — a complete
+        # query result must never read as a complete record (R-D21-r3 c26).
         total_in_scope: int | None = None
+        total_conversation: int | None = None
         counter = getattr(ctx.conversations, "count", None)
         if callable(counter):
             try:
                 total_in_scope = int(await counter(target_ids, roles=roles, query=query))
             except Exception:  # noqa: BLE001 - window metadata must never break recall
                 total_in_scope = None
+            if query:
+                try:
+                    total_conversation = int(await counter(target_ids, roles=roles, query=None))
+                except Exception:  # noqa: BLE001
+                    total_conversation = None
 
         if not msgs:
             result: dict[str, Any] = {"messages": [], "count": 0, "note": _EMPTY_NOTE}
+            if query and total_conversation:
+                result["note"] = (
+                    f"0 of {total_conversation} conversation messages matched this "
+                    "query — the QUERY missed, the messages still exist. "
+                    + _EMPTY_NOTE
+                )
             if total_in_scope:
                 # Matches exist outside this window (e.g. offset past the end).
                 result["note"] = (
@@ -128,19 +142,23 @@ def make_recall_handler(ctx: Any):
             "total_in_scope": total_in_scope,
         }
         first_seq, last_seq = out[0]["seq"], out[-1]["seq"]
+        # 0.1.6 (R-D21-r3 c26): a complete QUERY result is NOT a complete record —
+        # say what it is a match set, never a bare "COMPLETE" the model can read
+        # as "I have seen the whole conversation".
         if total_in_scope is not None and len(out) < total_in_scope:
             missing = total_in_scope - len(out)
+            what = "MATCHES for this query" if query else "MESSAGES"
             result["coverage"] = (
-                f"SHOWING {len(out)} OF {total_in_scope} MESSAGES (seq {first_seq}-"
-                f"{last_seq}). {missing} message(s) are NOT in this response."
+                f"SHOWING {len(out)} OF {total_in_scope} {what} (seq {first_seq}-"
+                f"{last_seq}). {missing} are NOT in this response."
             )
             result["note"] = (
                 f"PARTIAL WINDOW — you have seen {len(out)} of {total_in_scope} "
-                "messages and know NOTHING about the rest. Before ANY claim that "
-                "something was or wasn't said, retrieve the remainder now: call "
-                f"recall_conversation(offset={offset + len(out)}, limit={limit}) "
-                "to page on, or recall_conversation(query=<keyword>) to search "
-                "the full scope."
+                f"{what.lower()} and know NOTHING about the rest. Before ANY claim "
+                "that something was or wasn't said, retrieve the remainder now: "
+                f"call recall_conversation(offset={offset + len(out)}, limit={limit}"
+                f"{', query=...' if query else ''}) to page on, or "
+                "recall_conversation(query=<keyword>) to search the full scope."
             )
         elif total_in_scope is None and len(out) == limit:
             result["coverage"] = (
@@ -153,10 +171,22 @@ def make_recall_handler(ctx: Any):
                 f"recall_conversation(offset={offset + len(out)}, limit={limit}) "
                 "to check."
             )
+        elif query:
+            conv_total = (
+                f" out of {total_conversation} conversation messages"
+                if total_conversation
+                else ""
+            )
+            result["coverage"] = (
+                f"ALL {len(out)} MATCH(ES) for this query shown{conv_total}. This "
+                "is the query's match set, NOT the full conversation — messages "
+                "that don't contain the query terms were NOT searched or shown; "
+                "a query miss is not absence."
+            )
         else:
             result["coverage"] = (
-                f"COMPLETE — all {len(out)} message(s) in scope are shown "
-                f"(seq {first_seq}-{last_seq})."
+                f"COMPLETE — all {len(out)} message(s) in the conversation scope "
+                f"are shown (seq {first_seq}-{last_seq})."
             )
         return result
 
