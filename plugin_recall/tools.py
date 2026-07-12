@@ -38,7 +38,7 @@ def make_recall_handler(ctx: Any):
         scope: str = "current",
         conversation_id: str | None = None,
         offset: int = 0,
-        limit: int = 20,
+        limit: int = 200,
         order: str = "asc",
         include_tools: bool = False,
     ) -> dict[str, Any]:
@@ -116,27 +116,47 @@ def make_recall_handler(ctx: Any):
                     "content": m.content or "",
                 }
             )
-        result = {
-            "messages": out,
-            "count": len(out),
-            "window": {
-                "offset": offset,
-                "limit": limit,
-                "returned": len(out),
-                "total_in_scope": total_in_scope,
-            },
+        # 034/phase05 run-2 finding: models ignore prose warnings buried after the
+        # payload but follow structure they see first. `coverage` is therefore the
+        # FIRST key of every response, and the partial note names the exact
+        # follow-up call instead of an abstract instruction.
+        result: dict[str, Any] = {"coverage": "", "messages": out, "count": len(out)}
+        result["window"] = {
+            "offset": offset,
+            "limit": limit,
+            "returned": len(out),
+            "total_in_scope": total_in_scope,
         }
+        first_seq, last_seq = out[0]["seq"], out[-1]["seq"]
         if total_in_scope is not None and len(out) < total_in_scope:
+            missing = total_in_scope - len(out)
+            result["coverage"] = (
+                f"SHOWING {len(out)} OF {total_in_scope} MESSAGES (seq {first_seq}-"
+                f"{last_seq}). {missing} message(s) are NOT in this response."
+            )
             result["note"] = (
-                f"PARTIAL WINDOW — {len(out)} of {total_in_scope} messages in scope. "
-                "Do NOT treat this as the entire conversation, and NEVER conclude "
-                "something was not said from it: search with query=<keyword> or "
-                "page with offset/limit before any negative claim."
+                f"PARTIAL WINDOW — you have seen {len(out)} of {total_in_scope} "
+                "messages and know NOTHING about the rest. Before ANY claim that "
+                "something was or wasn't said, retrieve the remainder now: call "
+                f"recall_conversation(offset={offset + len(out)}, limit={limit}) "
+                "to page on, or recall_conversation(query=<keyword>) to search "
+                "the full scope."
             )
         elif total_in_scope is None and len(out) == limit:
+            result["coverage"] = (
+                f"SHOWING {len(out)} MESSAGES (seq {first_seq}-{last_seq}); total in "
+                "scope UNKNOWN — more may exist."
+            )
             result["note"] = (
                 "Window is full and the total in scope is unknown — more messages "
-                "may exist. Do NOT treat this as the entire conversation."
+                "may exist. Do NOT treat this as the entire conversation: call "
+                f"recall_conversation(offset={offset + len(out)}, limit={limit}) "
+                "to check."
+            )
+        else:
+            result["coverage"] = (
+                f"COMPLETE — all {len(out)} message(s) in scope are shown "
+                f"(seq {first_seq}-{last_seq})."
             )
         return result
 
