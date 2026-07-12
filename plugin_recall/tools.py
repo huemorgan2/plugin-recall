@@ -17,6 +17,13 @@ from typing import Any
 # unless explicitly requested).
 _CONTENT_ROLES = ("user", "assistant")
 
+# 034/phase01: an empty result must not read as "it never happened".
+_EMPTY_NOTE = (
+    "No messages matched this QUERY — absence of matches is NOT evidence the "
+    "event didn't happen. Retry with different terms, or page through with "
+    "offset/limit before concluding anything."
+)
+
 
 def _as_uuid(value: str) -> _uuid.UUID | None:
     try:
@@ -59,7 +66,7 @@ def make_recall_handler(ctx: Any):
             target_ids = [cur]
 
         if not target_ids:
-            return {"messages": [], "count": 0}
+            return {"messages": [], "count": 0, "note": _EMPTY_NOTE}
 
         msgs = await ctx.conversations.messages(
             target_ids,
@@ -69,6 +76,32 @@ def make_recall_handler(ctx: Any):
             offset=offset,
             limit=limit,
         )
+
+        # Total matching messages ignoring the window, when the core exposes it
+        # (ConversationReader.count, 034/phase01). Older cores: unknown (None).
+        total_in_scope: int | None = None
+        counter = getattr(ctx.conversations, "count", None)
+        if callable(counter):
+            try:
+                total_in_scope = int(await counter(target_ids, roles=roles, query=query))
+            except Exception:  # noqa: BLE001 - window metadata must never break recall
+                total_in_scope = None
+
+        if not msgs:
+            result: dict[str, Any] = {"messages": [], "count": 0, "note": _EMPTY_NOTE}
+            if total_in_scope:
+                # Matches exist outside this window (e.g. offset past the end).
+                result["note"] = (
+                    f"This WINDOW is empty, but {total_in_scope} message(s) match "
+                    "in scope — adjust offset/limit. " + _EMPTY_NOTE
+                )
+                result["window"] = {
+                    "offset": offset,
+                    "limit": limit,
+                    "returned": 0,
+                    "total_in_scope": total_in_scope,
+                }
+            return result
 
         out = []
         for i, m in enumerate(msgs):
@@ -83,6 +116,27 @@ def make_recall_handler(ctx: Any):
                     "content": m.content or "",
                 }
             )
-        return {"messages": out, "count": len(out)}
+        result = {
+            "messages": out,
+            "count": len(out),
+            "window": {
+                "offset": offset,
+                "limit": limit,
+                "returned": len(out),
+                "total_in_scope": total_in_scope,
+            },
+        }
+        if total_in_scope is not None and len(out) < total_in_scope:
+            result["note"] = (
+                f"PARTIAL WINDOW — {len(out)} of {total_in_scope} messages in scope. "
+                "Do NOT treat this as the entire conversation; page with "
+                "offset/limit for the rest."
+            )
+        elif total_in_scope is None and len(out) == limit:
+            result["note"] = (
+                "Window is full and the total in scope is unknown — more messages "
+                "may exist. Do NOT treat this as the entire conversation."
+            )
+        return result
 
     return recall_conversation

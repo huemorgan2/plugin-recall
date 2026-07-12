@@ -32,7 +32,7 @@ class RecallPlugin(LunaPlugin):
         shown_name="Recall",
         icon="history",
         image="assets/icon.png",
-        version="0.1.2",
+        version="0.1.3",
         description="Verbatim conversation retrieval (recall_conversation).",
         category="global",
         license="MIT",
@@ -51,7 +51,10 @@ class RecallPlugin(LunaPlugin):
                     "('current' default | 'all' = owner's other conversations too), "
                     "conversation_id (target a specific one), offset/limit (range fetch, "
                     "e.g. the earliest 20), order ('asc' default | 'desc'). Returns a "
-                    "compact list with role, author, time, and content."
+                    "compact list with role, author, time, and content, plus a 'window' "
+                    "block (offset/limit/returned/total_in_scope) telling you how much "
+                    "of the record you actually saw. An empty result means 'not found "
+                    "by this query', NEVER 'it did not happen'."
                 ),
                 parameters={
                     "type": "object",
